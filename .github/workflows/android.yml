@@ -3,44 +3,41 @@ name: Build Flying Game Predictor APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [ main, master ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 40
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-
-      - name: Extract Android Project
+      - uses: android-actions/setup-android@v3
+      - name: Prepare project
         run: |
-          unzip -q Flying_Game_Predictor_Android_Project.zip -d extracted
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+          if [ -f settings.gradle.kts ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          else
+            Z=$(ls *.zip 2>/dev/null | head -n 1)
+            if [ -z "$Z" ]; then echo "No ZIP found in repository root"; exit 1; fi
+            mkdir -p extracted
+            unzip -q "$Z" -d extracted
+            S=$(find extracted -name settings.gradle.kts | head -n 1)
+            if [ -z "$S" ]; then echo "settings.gradle.kts not found inside the ZIP"; exit 1; fi
+            echo "PROJECT_DIR=$(dirname "$S")" >> "$GITHUB_ENV"
+          fi
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Build APK
-        run: |
-          cd extracted/Flying_Game_Predictor_Full_Project
-          gradle assembleDebug
-
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle --no-daemon --stacktrace assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Flying-Game-Predictor-APK
-          path: extracted/Flying_Game_Predictor_Full_Project/app/build/outputs/apk/debug/app-debug.apk
-          
+          name: FlyingGamePredictor-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
